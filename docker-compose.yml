@@ -1,0 +1,178 @@
+
+services:
+  # ---------------- PHP ----------------
+  php-fpm:
+    build:
+      context: .
+      dockerfile: ${DOCKER_PATH}/php-fpm/Dockerfile
+      args:
+        - APP_ENV=${APP_ENV}
+        - APP_PATH=${APP_PATH}
+        - SOURCE_PATH=${SOURCE_PATH}
+        - DOCKER_PATH=${DOCKER_PATH}
+    env_file:
+      - .env
+    depends_on:
+      - pgdb
+      - redis
+    volumes:
+      #
+      - ${DOCKER_PATH}/php-fpm/supervisor:/etc/supervisor:ro
+      #
+      - ${SOURCE_PATH}:${APP_PATH}:rw
+    networks:
+      - laranet
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f http://localhost/health || exit 1" ]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+    profiles: ["core", "prod-stack"]
+
+  # ---------------- Postgres ----------------
+  pgdb:
+    image: postgres:18-alpine3.22
+    environment:
+      - POSTGRES_USER=${DB_USERNAME}
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=${DB_DATABASE}
+    volumes:
+      #
+      - ${DOCKER_PATH}/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      #
+      - ${DATA_PATH}/pgdata:/var/lib/postgresql/data
+    networks:
+      - laranet
+    restart: always
+    healthcheck:
+      test: [ "CMD-SHELL","pg_isready -U ${DB_USERNAME} || exit 1" ]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+    profiles: ["core", "db", "prod-stack", "dev-stack"]
+
+  # ---------------- Redis ----------------
+  redis:
+    image: redis:8.4.0-alpine3.22
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"]
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+    volumes:
+      #
+      - ${DATA_PATH}/redis:/data
+    networks:
+      - laranet
+    restart: always
+    healthcheck:
+      test: [ "CMD-SHELL", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG || exit 1" ]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+    profiles: ["core", "redis", "prod-stack", "dev-stack"]
+
+  # ---------------- Nginx ----------------
+  nginx:
+    build:
+      context: .  # корень проекта, или ./docker/nginx если меняете контекст
+      dockerfile: ${DOCKER_PATH}/nginx/Dockerfile
+      args:
+        - APP_ENV=${APP_ENV}
+        - APP_PATH=${APP_PATH}
+        - SOURCE_PATH=${SOURCE_PATH}
+        - DOCKER_PATH=${DOCKER_PATH}
+    volumes:
+      # Монтируем только главный конфиг nginx.conf
+      - ${DOCKER_PATH}/nginx/etc/${APP_ENV}/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Монтируем только папку с конфигами сайтов (*.conf)
+      - ${DOCKER_PATH}/nginx/etc/${APP_ENV}/conf.d:/etc/nginx/conf.d:ro
+      #
+      - ${DATA_PATH}/etc/letsencrypt:/etc/letsencrypt:ro
+      #
+      - ${DATA_PATH}/www/certbot:/var/www/certbot:ro
+      #
+      - ${SOURCE_PATH}/public:${APP_PATH}/public:ro
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    depends_on:
+      - php-fpm
+    networks:
+      - laranet
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "curl -f --silent http://localhost/ || exit 1" ]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    profiles: ["core", "prod-stack"]
+
+  # ---------------- Promtail ----------------
+  promtail:
+    image: grafana/promtail:3.5.8
+    volumes:
+      #
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      #
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      #
+      - ${DOCKER_PATH}/promtail/promtail-config.yaml:/etc/promtail/config.yaml:ro
+      - ${DATA_PATH}/promtail:/promtail:rw
+    networks:
+      - laranet
+    restart: unless-stopped
+    profiles: ["monitoring", "prod-stack"]
+
+  # ---------------- Loki ----------------
+  loki:
+    image: grafana/loki:3.5.8
+    command: -config.file=/etc/loki/local-config.yaml
+    volumes:
+      #
+      - ${DOCKER_PATH}/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      #
+      - ${DATA_PATH}/loki-data:/loki
+    depends_on:
+      - promtail
+    networks:
+      - laranet
+    restart: unless-stopped
+    profiles: ["monitoring", "prod-stack"]
+
+  # ---------------- Grafana (Production) ----------------
+  grafana:
+    image: grafana/grafana:12.3
+    environment:
+      # Админ пользователь (вытаскивается из .env)
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+
+      # Безопасность
+      - GF_USERS_ALLOW_SIGN_UP=false  # запрещаем регистрацию пользователей
+      - GF_AUTH_ANONYMOUS_ENABLED=false # запрещаем анонимный доступ
+      - GF_SECURITY_DISABLE_LOGIN_FORM=false # Включаем логин
+      - GF_SECURITY_ALLOW_EMBEDDING=false # Запрет встраивания через iframe
+
+      # Оптимизация и прод
+      - GF_PATHS_DATA=/var/lib/grafana # где Grafana хранит данные (дашборды, настройки)
+
+      # Логи в stdout для Docker
+      - GF_LOG_MODE=console # вывод логов в консоль (для Promtail)
+      - GF_LOG_LEVEL=info # уровень логов
+
+      - GF_METRICS_ENABLED=true # включаем Prometheus метрики Grafana
+    volumes:
+      #
+      - ${DOCKER_PATH}/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      #
+      - ${DATA_PATH}/grafana:/var/lib/grafana:rw
+    depends_on:
+      - loki
+    networks:
+      - laranet
+    restart: unless-stopped
+    profiles: ["monitoring", "prod-stack"]
+
+networks:
+  laranet:
+    driver: bridge

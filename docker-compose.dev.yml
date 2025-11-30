@@ -1,0 +1,76 @@
+
+services:
+  php-dev:
+    build:
+      context: .
+      dockerfile: ${DOCKER_PATH}/php-dev/Dockerfile
+      args:
+        - APP_ENV=${APP_ENV}
+        - APP_PATH=${APP_PATH}
+        - DOCKER_PATH=${DOCKER_PATH}
+    env_file:
+      - .env
+    depends_on:
+      - pgdb
+      - redis
+    ports:
+      - "8000:8000"
+      - "5173:5173"
+    volumes:
+      #
+      - ${DOCKER_PATH}/php-fpm/supervisor:/etc/supervisor:ro
+      #
+      - ${SOURCE_PATH}:${APP_PATH}:rw
+    networks:
+      - laranet
+    restart: unless-stopped
+    profiles: [ "dev-stack" ]
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_EMAIL}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_PASSWORD}
+    ports:
+      - "8002:80"  # проброс с 80 внутри контейнера на 8002 хоста
+    restart: unless-stopped
+    networks:
+      - laranet
+    profiles: ["dev-tools"]
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    ports:
+      - "5540:5540"
+    volumes:
+      - ${DATA_PATH}/redisinsight:/db
+    restart: unless-stopped
+    networks:
+      - laranet
+    profiles: ["dev-tools"]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    restart: unless-stopped
+    networks:
+      - laranet
+    profiles: ["dev-tools"]
+
+  pgdb:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  grafana:
+    ports:
+      - "3000:3000"
+
+  loki:
+    ports:
+      - "3100:3100"
