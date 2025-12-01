@@ -1,17 +1,17 @@
 # Переменные среды
 ARG APP_ENV
-ARG APP_PATH
-ARG DOCKER_PATH
+ARG HOST_DOCKER_DIR
+ARG CONTAINER_BACKEND_DIR
 
 FROM php:8.4
 ARG APP_ENV
-ARG APP_PATH
-ARG DOCKER_PATH
+ARG HOST_DOCKER_DIR
+ARG CONTAINER_BACKEND_DIR
 
 ENV APP_ENV=${APP_ENV}
-ENV APP_PATH=${APP_PATH}
+ENV CONTAINER_BACKEND_DIR=${CONTAINER_BACKEND_DIR}
 
-WORKDIR ${APP_PATH}
+WORKDIR ${CONTAINER_BACKEND_DIR}
 
 # Устанавливаем системные зависимости, PHP-расширения и инструменты
 RUN set -eux; \
@@ -40,14 +40,14 @@ RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
 
 # Создаём директории для Laravel
-RUN mkdir -p ${APP_PATH}/bootstrap/cache \
-    && mkdir -p ${APP_PATH}/storage
+RUN mkdir -p ./bootstrap/cache \
+    && mkdir -p ./storage
 
 # Копируем entrypoint скрипт и делаем его исполняемым
-COPY ${DOCKER_PATH}/php-dev/php.entrypoint.sh /usr/local/bin/php.entrypoint.sh
+COPY ${HOST_DOCKER_DIR}/php-dev/php.entrypoint.sh /usr/local/bin/php.entrypoint.sh
 RUN chmod +x /usr/local/bin/php.entrypoint.sh
 
-WORKDIR ${APP_PATH}
+WORKDIR ${CONTAINER_BACKEND_DIR}
 
 EXPOSE 9000
 

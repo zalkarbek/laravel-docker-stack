@@ -1,27 +1,26 @@
 # Текущий режим приложения: dev или prod
 ARG APP_ENV
 
-# Имя папки проекта внутри контейнера (например: /var/www/laraapp)
-ARG APP_PATH
-
-# Путь к исходному коду проекта на хостовой машине (например: ./src)
-ARG SOURCE_PATH
-
 # Путь к директории с Docker-конфигурациями и сервисами (nginx, php, postgres и др.)
-ARG DOCKER_PATH
+ARG HOST_DOCKER_DIR
+
+# Путь к исходному коду проекта на хостовой машине (например: ./app/backend)
+ARG HOST_BACKEND_DIR
+
+# Имя папки проекта внутри контейнера (например: /var/www/laraapp)
+ARG CONTAINER_BACKEND_DIR
 
 FROM php:8.4-fpm-alpine3.22
 ARG APP_ENV
-ARG APP_PATH
-ARG SOURCE_PATH
-ARG DOCKER_PATH
+ARG HOST_DOCKER_DIR
+ARG HOST_BACKEND_DIR
+ARG CONTAINER_BACKEND_DIR
 
 # Передаём режим приложения в окружение контейнера
 ENV APP_ENV=${APP_ENV}
-ENV APP_PATH=${APP_PATH}
 
 # Устанавливаем рабочую директорию внутри контейнера
-WORKDIR ${APP_PATH}
+WORKDIR ${CONTAINER_BACKEND_DIR}
 
 # Устанавливаем системные зависимости, PHP-расширения и инструменты
 RUN set -eux; \
@@ -49,13 +48,13 @@ RUN apk add --no-cache nodejs npm
 RUN curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/bin --filename=composer
 
 # --- Копируем только composer файлы для кэширования ---
-COPY ${SOURCE_PATH}/composer.json ${SOURCE_PATH}/composer.lock ./
+COPY ${HOST_BACKEND_DIR}/composer.json ${HOST_BACKEND_DIR}/composer.lock ./
 
 # --- Установка PHP-зависимостей ---
 RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-progress
 
 # --- Копируем проект ---
-COPY ${SOURCE_PATH}/ ./
+COPY ${HOST_BACKEND_DIR}/ ./
 
 # --- Установка Node зависимостей и сборка фронтенда ---
 RUN npm ci --silent && npm run build
@@ -65,17 +64,15 @@ RUN mkdir -p ./bootstrap/cache
 RUN mkdir -p ./storage
 
 # --- Сборка кешей Laravel ---
-RUN if [ "$APP_ENV" = "prod" ] || [ "$APP_ENV" = "production" ]; then \
-        php artisan config:cache && \
-        php artisan route:cache; \
-    fi
+RUN php artisan config:cache && \
+    php artisan route:cache
 
 # Копируем entrypoint скрипт и делаем его исполняемым
-COPY ${DOCKER_PATH}/php-fpm/php.entrypoint.sh /usr/local/bin/php.entrypoint.sh
+COPY ${HOST_DOCKER_DIR}/php-fpm/php.entrypoint.sh /usr/local/bin/php.entrypoint.sh
 RUN chmod +x /usr/local/bin/php.entrypoint.sh
 
 # Устанавливаем рабочую директорию (повтор для ясности в runtime)
-WORKDIR ${APP_PATH}
+WORKDIR ${CONTAINER_BACKEND_DIR}
 
 # Открываем порт для php-fpm (для связки с nginx)
 EXPOSE 9000

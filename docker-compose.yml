@@ -4,12 +4,12 @@ services:
   php-fpm:
     build:
       context: .
-      dockerfile: ${DOCKER_PATH}/php-fpm/Dockerfile
+      dockerfile: ${HOST_DOCKER_DIR}/php-fpm/Dockerfile
       args:
         - APP_ENV=${APP_ENV}
-        - APP_PATH=${APP_PATH}
-        - SOURCE_PATH=${SOURCE_PATH}
-        - DOCKER_PATH=${DOCKER_PATH}
+        - CONTAINER_BACKEND_DIR=${CONTAINER_BACKEND_DIR}
+        - HOST_BACKEND_DIR=${HOST_BACKEND_DIR}
+        - HOST_DOCKER_DIR=${HOST_DOCKER_DIR}
     env_file:
       - .env
     depends_on:
@@ -17,9 +17,9 @@ services:
       - redis
     volumes:
       #
-      - ${DOCKER_PATH}/php-fpm/supervisor:/etc/supervisor:ro
+      - ${HOST_DOCKER_DIR}/php-fpm/supervisor:/etc/supervisor:ro
       #
-      - ${SOURCE_PATH}:${APP_PATH}:rw
+      - ${HOST_BACKEND_DIR}:${CONTAINER_BACKEND_DIR}:rw
     networks:
       - laranet
     restart: unless-stopped
@@ -39,9 +39,9 @@ services:
       - POSTGRES_DB=${DB_DATABASE}
     volumes:
       #
-      - ${DOCKER_PATH}/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ${HOST_DOCKER_DIR}/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       #
-      - ${DATA_PATH}/pgdata:/var/lib/postgresql/data
+      - ${HOST_DATA_DIR}/pgdata:/var/lib/postgresql/data
     networks:
       - laranet
     restart: always
@@ -60,7 +60,7 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD}
     volumes:
       #
-      - ${DATA_PATH}/redis:/data
+      - ${HOST_DATA_DIR}/redis:/data
     networks:
       - laranet
     restart: always
@@ -75,23 +75,23 @@ services:
   nginx:
     build:
       context: .  # корень проекта, или ./docker/nginx если меняете контекст
-      dockerfile: ${DOCKER_PATH}/nginx/Dockerfile
+      dockerfile: ${HOST_DOCKER_DIR}/nginx/Dockerfile
       args:
         - APP_ENV=${APP_ENV}
-        - APP_PATH=${APP_PATH}
-        - SOURCE_PATH=${SOURCE_PATH}
-        - DOCKER_PATH=${DOCKER_PATH}
+        - CONTAINER_BACKEND_DIR=${CONTAINER_BACKEND_DIR}
+        - HOST_BACKEND_DIR=${HOST_BACKEND_DIR}
+        - HOST_DOCKER_DIR=${HOST_DOCKER_DIR}
     volumes:
       # Монтируем только главный конфиг nginx.conf
-      - ${DOCKER_PATH}/nginx/etc/${APP_ENV}/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${HOST_DOCKER_DIR}/nginx/etc/${APP_ENV}/nginx.conf:/etc/nginx/nginx.conf:ro
       # Монтируем только папку с конфигами сайтов (*.conf)
-      - ${DOCKER_PATH}/nginx/etc/${APP_ENV}/conf.d:/etc/nginx/conf.d:ro
+      - ${HOST_DOCKER_DIR}/nginx/etc/${APP_ENV}/conf.d:/etc/nginx/conf.d:ro
       #
-      - ${DATA_PATH}/etc/letsencrypt:/etc/letsencrypt:ro
+      - ${HOST_DATA_DIR}/etc/letsencrypt:/etc/letsencrypt:ro
       #
-      - ${DATA_PATH}/www/certbot:/var/www/certbot:ro
+      - ${HOST_DATA_DIR}/www/certbot:/var/www/certbot:ro
       #
-      - ${SOURCE_PATH}/public:${APP_PATH}/public:ro
+      - ${HOST_BACKEND_DIR}/public:${CONTAINER_BACKEND_DIR}/public:ro
     ports:
       - "${NGINX_HTTP_PORT:-80}:80"
       - "${NGINX_HTTPS_PORT:-443}:443"
@@ -116,8 +116,8 @@ services:
       #
       - /var/run/docker.sock:/var/run/docker.sock:ro
       #
-      - ${DOCKER_PATH}/promtail/promtail-config.yaml:/etc/promtail/config.yaml:ro
-      - ${DATA_PATH}/promtail:/promtail:rw
+      - ${HOST_DOCKER_DIR}/promtail/promtail-config.yaml:/etc/promtail/config.yaml:ro
+      - ${HOST_DATA_DIR}/promtail:/promtail:rw
     networks:
       - laranet
     restart: unless-stopped
@@ -129,9 +129,9 @@ services:
     command: -config.file=/etc/loki/local-config.yaml
     volumes:
       #
-      - ${DOCKER_PATH}/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - ${HOST_DOCKER_DIR}/loki/loki-config.yaml:/etc/loki/local-config.yaml:ro
       #
-      - ${DATA_PATH}/loki-data:/loki
+      - ${HOST_DATA_DIR}/loki-data:/loki
     depends_on:
       - promtail
     networks:
@@ -163,9 +163,9 @@ services:
       - GF_METRICS_ENABLED=true # включаем Prometheus метрики Grafana
     volumes:
       #
-      - ${DOCKER_PATH}/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ${HOST_DOCKER_DIR}/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
       #
-      - ${DATA_PATH}/grafana:/var/lib/grafana:rw
+      - ${HOST_DATA_DIR}/grafana:/var/lib/grafana:rw
     depends_on:
       - loki
     networks:
